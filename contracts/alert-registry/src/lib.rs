@@ -24,10 +24,16 @@ mod validation_tests;
 mod ttl_expiry_tests;
 
 #[cfg(test)]
+mod ttl_update_tests;
+
+#[cfg(test)]
 mod upgrade_roundtrip_tests;
 
 #[cfg(test)]
 mod count_consistency_tests;
+
+#[cfg(test)]
+mod stress_count_tests;
 
 #[cfg(test)]
 mod contract_alert_count_tests;
@@ -52,6 +58,9 @@ mod event_assert_tests;
 
 #[cfg(test)]
 mod pagination_boundary_tests;
+
+#[cfg(test)]
+mod paginated_last_page_tests;
 
 #[cfg(test)]
 mod delegation_tests;
@@ -1910,109 +1919,124 @@ impl AlertRegistry {
         }
     }
 
-    /// Return the IDs of all inactive (non-removed) alerts owned by `owner` (#597).
+    /// Return the live alert count for each address in `owners` in a single
+    /// call, avoiding N+1 round-trips for admin dashboards (#590).
     ///
-    /// Useful for stale-alert cleanup dashboards that want to surface alerts
-    /// whose `active` flag is `false` without loading full configs or
-    /// filtering the entire owner index client-side.
-    ///
-    /// IDs whose storage entry has expired or been removed are silently
-    /// skipped, so the result always reflects currently live entries.
+    /// Each entry in the returned vec corresponds to the same-index entry in
+    /// `owners`. An owner with no registered alerts produces a count of `0`.
+    /// Expired and removed alerts are not counted.
     ///
     /// Read-only, no auth required.
-    pub fn get_inactive_alert_ids_for_owner(env: Env, owner: Address) -> Vec<u64> {
-        let ids = Self::owner_index(&env, &owner);
-        let mut out: Vec<u64> = Vec::new(&env);
-        for i in 0..ids.len() {
-            let id = ids.get(i).unwrap();
-            if let Some(active) = env
-                .storage()
-                .persistent()
-                .get::<DataKey, bool>(&DataKey::AlertActive(id))
-            {
-                if !active {
-                    out.push_back(id);
+    ///
+    /// # Returns
+    /// `Vec<(Address, u32)>` — one `(owner, count)` pair per input address,
+    /// in the same order as `owners`.
+    #[must_use]
+    pub fn get_per_owner_alert_counts(env: Env, owners: Vec<Address>) -> Vec<(Address, u32)> {
+        let mut out: Vec<(Address, u32)> = Vec::new(&env);
+        for i in 0..owners.len() {
+            let owner = owners.get(i).unwrap();
+            let ids = Self::owner_index(&env, &owner);
+            let mut live: u32 = 0;
+            for j in 0..ids.len() {
+                let id = ids.get(j).unwrap();
+                if env.storage().persistent().has(&DataKey::Alert(id)) {
+                    live += 1;
                 }
             }
+            out.push_back((owner, live));
         }
         out
     }
 
-    /// Return the alert ID that the **next** `register_alert` call would assign,
-    /// without modifying any state (#595).
+    /// Atomically rotate the admin key: add `new_admin` and remove `caller`
+    /// in a single transaction (#592).
     ///
-    /// Client UIs can call this in simulation mode to show the user their
-    /// upcoming alert ID before they sign a transaction. The value is simply
-    /// the current `NextId` counter, which `register_alert` reads and then
-    /// increments.
+    /// This closes the window that exists when performing the rotation as two
+    /// separate transactions (`add_admin` then `remove_admin`), during which
+    /// both the old and new keys are admins simultaneously.
     ///
-    /// Because this function never writes to storage it is safe to call in a
-    /// simulation context (the Soroban preflight) — no fee is charged for a
-    /// read-only simulation.
-    ///
-    /// Read-only, no auth required.
-    #[must_use]
-    pub fn simulate_register_alert(env: Env) -> u64 {
-        env.storage()
-            .instance()
-            .get(&DataKey::NextId)
-            .unwrap_or(0u64)
-    }
-
-    /// Update the free-form operator note of an existing alert (#596).
-    ///
-    /// Pass `Some(note)` to set or replace the note; pass `None` to clear it.
-    /// The note must not exceed [`MAX_NOTE_BYTES`] bytes.
-    ///
-    /// Unlike `update_alert`, this call does not require the owner to resend
-    /// rules or any other fields — only the `note` field is changed.
+    /// # Rules
+    /// - `caller` must be an existing admin.
+    /// - `new_admin` must not already be an admin
+    ///   ([`ContractError::AlreadyAdmin`]).
+    /// - After rotation at least one admin must remain; because `caller` is
+    ///   removed and `new_admin` is added the set size stays the same, so this
+    ///   can never violate the "last admin" invariant unless both addresses are
+    ///   the same (which is blocked by the `AlreadyAdmin` check).
     ///
     /// # Auth
-    /// Requires a valid Stellar auth signature from `caller`, who must be the
-    /// original owner of the alert.
-    ///
-    /// # Errors
-    /// [`ContractError::ContractPaused`] while paused,
-    /// [`ContractError::AlertNotFound`] if the alert does not exist,
-    /// [`ContractError::Unauthorized`] if `caller` is not the owner,
-    /// [`ContractError::NoteToLong`] if the note exceeds [`MAX_NOTE_BYTES`] bytes.
+    /// Requires a valid Stellar auth signature from `caller`.
     ///
     /// # Events
-    /// Emits `(Symbol("alert"), Symbol("note"))` with data `(config_id, caller)`.
-    pub fn set_alert_note(
+    /// Emits `("admin", "rotate")` with data `(caller, new_admin)`.
+    pub fn rotate_admin_key(
         env: Env,
         caller: Address,
-        config_id: u64,
-        note: Option<String>,
+        new_admin: Address,
     ) -> Result<(), ContractError> {
         caller.require_auth();
-        Self::assert_not_paused(&env)?;
+        Self::assert_admin(&env, &caller)?;
 
-        if let Some(ref n) = note {
-            if n.len() > MAX_NOTE_BYTES {
-                return Err(ContractError::NoteToLong);
-            }
+        let admins = Self::load_admins(&env).ok_or(ContractError::NotInitialized)?;
+
+        // Reject if new_admin is already in the set.
+        if admins.contains(&new_admin) {
+            return Err(ContractError::AlreadyAdmin);
         }
 
-        let mut config: AlertConfig = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Alert(config_id))
-            .ok_or(ContractError::AlertNotFound)?;
+        // Build the updated set: replace caller with new_admin atomically.
+        let mut updated: Vec<Address> = vec![&env];
+        for a in admins.iter() {
+            if a != caller {
+                updated.push_back(a);
+            }
+        }
+        updated.push_back(new_admin.clone());
 
-        Self::assert_owner(&config, &caller)?;
+        Self::set_admins(&env, &updated);
+        env.events().publish(
+            (symbol_short!("admin"), symbol_short!("rotate")),
+            (caller, new_admin),
+        );
+        Ok(())
+    }
 
-        config.note = note;
-        config.updated_at = env.ledger().timestamp();
+    /// Export every alert config registered for `target_contract` in one call,
+    /// without pagination (admin only) (#593).
+    ///
+    /// Intended for migration and backup scripts that need a complete snapshot
+    /// without the state management overhead of multiple paginated requests.
+    ///
+    /// # Auth
+    /// Requires a valid Stellar auth signature from `admin`, who must be in the
+    /// admin set.
+    ///
+    /// # Returns
+    /// `Vec<AlertConfig>` — all live (non-expired) alert configs watching
+    /// `target_contract`. Expired or removed entries are silently omitted.
+    ///
+    /// # Events
+    /// Emits `("alert", "snapshot")` with data `(admin, target_contract, count)`
+    /// so the export is auditable on-chain.
+    pub fn export_alert_snapshot(
+        env: Env,
+        admin: Address,
+        target_contract: Address,
+    ) -> Result<Vec<AlertConfig>, ContractError> {
+        admin.require_auth();
+        Self::assert_admin(&env, &admin)?;
 
-        write_persistent(&env, &DataKey::Alert(config_id), &config);
+        let ids = Self::contract_index(&env, &target_contract);
+        let configs = Self::configs_for_ids(&env, &ids);
+        let count = configs.len();
 
         env.events().publish(
-            (symbol_short!("alert"), symbol_short!("note")),
-            (config_id, caller),
+            (symbol_short!("alert"), symbol_short!("snapshot")),
+            (admin, target_contract, count),
         );
 
-        Ok(())
+        Ok(configs)
     }
 
     // ── Internal helpers ─────────────────────────────────────────────────────
