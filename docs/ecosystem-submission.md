@@ -2,7 +2,19 @@
 
 This document tracks the submission of `stellar-txwatch-contracts` to the
 Stellar Developer Tools ecosystem listing, the Soroban example contracts
-repository, and the stellar.expert contract explorer (#664).
+repository, the awesome-stellar community list, and the Stellar Developer
+Discord showcase channel.
+
+## Status
+
+| Destination | Issue | Status |
+|---|---|---|
+| Stellar Developer Tools Ecosystem Listing | — | Pending — see [§1](#1-stellar-developer-tools-ecosystem-listing) |
+| Soroban Dapps Challenge | [#668](https://github.com/Tx-wat/stellar-txwatch-contracts/issues/668) | Pending — see [§2](#2-soroban-dapps-challenge) |
+| Soroban Example Contracts | — | Pending — see [§3](#3-soroban-example-contracts-repository) |
+| npm Package — TypeScript Bindings | — | Published via CI — see [§4](#4-npm-package--typescript-bindings) |
+| Stellar Developer Discord #showcase | [#666](https://github.com/Tx-wat/stellar-txwatch-contracts/issues/666) | Pending — see [§5](#5-stellar-developer-discord-showcase) |
+| awesome-stellar | [#669](https://github.com/Tx-wat/stellar-txwatch-contracts/issues/669) | Pending — see [§6](#6-awesome-stellar) |
 
 ---
 
@@ -61,7 +73,7 @@ ecosystem.
 
 ---
 
-## 2. Soroban Example Contracts Repository
+## 3. Soroban Example Contracts Repository
 
 The [stellar/soroban-examples](https://github.com/stellar/soroban-examples)
 repository collects reference implementations that demonstrate Soroban
@@ -181,7 +193,7 @@ See [docs/<contract-name>.md](../../docs/<contract-name>.md).
 
 ---
 
-## 3. npm Package — TypeScript Bindings
+## 4. npm Package — TypeScript Bindings
 
 TypeScript bindings for `WatcherRegistry` are published to npm as
 `@tx-wat/watcher-registry` via the
@@ -221,46 +233,113 @@ Set this in **GitHub → Settings → Secrets and variables → Actions**.
 
 ---
 
-## 4. stellar.expert Contract Listing (#664)
+## 5. Stellar Developer Discord Showcase
 
-[stellar.expert](https://stellar.expert) is a public explorer for the Stellar
-network. Submitting both contracts for listing increases discoverability for
-developers who search the explorer for active Soroban contracts.
+> Closes [#666](https://github.com/Tx-wat/stellar-txwatch-contracts/issues/666)
 
-### Submission status
+The Stellar Developer Discord has a **#showcase** channel where community
+projects are highlighted. The post below is ready to send.
 
-| Contract | Network | Status |
-|---|---|---|
-| AlertRegistry | Testnet | Pending mainnet deployment |
-| AlertRegistry | Mainnet | Pending mainnet deployment |
-| WatcherRegistry | Testnet | Pending mainnet deployment |
-| WatcherRegistry | Mainnet | Pending mainnet deployment |
+### Post text
 
-### Steps
+> **stellar-txwatch-contracts** — on-chain Soroban smart contracts for alert
+> configuration storage and watcher node authorization, part of the Tx-wat
+> monitoring ecosystem.
+>
+> - AlertRegistry stores per-owner, paginated alert configs keyed by contract
+>   address with TTL management and admin controls.
+> - WatcherRegistry manages authorized watcher node addresses with a
+>   multi-admin model and on-chain audit events.
+>
+> **GitHub:** https://github.com/Tx-wat/stellar-txwatch-contracts  
+> **npm (TypeScript bindings):** `@tx-wat/watcher-registry` · `@tx-wat/alert-registry-bindings`  
+> **Networks:** Testnet · Mainnet (see DEPLOYMENTS.md)
 
-1. **Deploy to mainnet** — tracked separately; see `DEPLOYMENTS.md` for the
-   current testnet addresses. The mainnet contract IDs are required before
-   any submission to stellar.expert.
+### How to post
 
-2. **Submit via the stellar.expert contract submission form** — navigate to
-   [https://stellar.expert/explorer/public/contract](https://stellar.expert/explorer/public/contract),
-   open the contract detail page for each deployed contract ID, and use the
-   **"Submit contract info"** button (or equivalent form) to supply:
-   - Project name: `stellar-txwatch-contracts`
-   - GitHub repository: `https://github.com/Tx-wat/stellar-txwatch-contracts`
-   - Contract description (use the text from section 1 above)
-   - WASM hash (available from `DEPLOYMENTS.md` after mainnet deploy)
+1. Join the [Stellar Developer Discord](https://discord.gg/stellardev).
+2. Navigate to the **#showcase** channel.
+3. Paste the post text above, replacing placeholder addresses with current
+   values from `DEPLOYMENTS.md`.
+4. Update the status table at the top of this file once posted.
 
-3. **Update this document** — once each submission is accepted, record the
-   submission date and any explorer-assigned listing URL in the table above.
+---
 
-### Notes
+## 6. awesome-stellar
 
-- stellar.expert indexes contracts automatically once they appear on-chain.
-  The submission form adds human-readable metadata (name, description, links)
-  that the automatic indexing does not capture.
-- Both the testnet and mainnet instances benefit from separate submissions,
-  since stellar.expert maintains separate explorer views for each network.
-- Contract verification (matching the on-chain WASM hash to the source) is
-  handled separately; see the stellar.expert documentation for the current
-  verification process.
+> Closes [#669](https://github.com/Tx-wat/stellar-txwatch-contracts/issues/669)
+
+[awesome-stellar](https://github.com/stellar/awesome-stellar) is a
+community-curated list of Stellar resources. The entry below is ready to be
+added under the **Smart Contracts / Soroban** section.
+
+### Entry
+
+```markdown
+- [stellar-txwatch-contracts](https://github.com/Tx-wat/stellar-txwatch-contracts) —
+  On-chain Soroban smart contracts for alert configuration storage
+  (`AlertRegistry`) and watcher node authorization (`WatcherRegistry`), part
+  of the [Tx-wat](https://github.com/Tx-wat) monitoring ecosystem. TypeScript
+  bindings published to npm as `@tx-wat/watcher-registry` and
+  `@tx-wat/alert-registry-bindings`.
+```
+
+### How to submit
+
+1. Fork [stellar/awesome-stellar](https://github.com/stellar/awesome-stellar).
+2. Locate the **Smart Contracts / Soroban** section in `README.md` (create
+   the section if it does not exist).
+3. Add the entry above, keeping the list alphabetically sorted.
+4. Open a pull request with the title:
+   `feat: add stellar-txwatch-contracts`
+5. Reference this file and the project README in the PR description.
+6. Update the status table at the top of this file once the PR is merged.
+
+---
+
+## 2. Soroban Dapps Challenge
+
+> Closes [#668](https://github.com/Tx-wat/stellar-txwatch-contracts/issues/668)
+
+The [Soroban Dapps Challenge](https://stellar.org/developers) provides
+structured community feedback on contract design, security, and usability.
+
+### Submission checklist
+
+- [ ] Review current challenge requirements at
+      [stellar.org/developers](https://stellar.org/developers).
+- [ ] Confirm both contracts build cleanly:
+      `cargo build --release --target wasm32-unknown-unknown`
+- [ ] Confirm all tests pass: `cargo test`
+- [ ] Confirm Clippy is clean: `cargo clippy -- -D warnings`
+- [ ] Attach the architecture diagram from `ARCHITECTURE.md`.
+- [ ] Attach a test coverage report generated with `cargo-llvm-cov`:
+      ```bash
+      cargo install cargo-llvm-cov
+      cargo llvm-cov --all-features --html --output-dir coverage/
+      ```
+- [ ] Include links to `docs/alert-registry.md` and
+      `docs/watcher-registry.md` as the function reference.
+- [ ] Include a link to `docs/threat-model.md` for the security review.
+
+### Key talking points
+
+- **Alert configuration on-chain:** `AlertRegistry` stores per-owner alert
+  configs keyed by contract address, with per-owner limits, paginated queries,
+  and TTL-managed persistent storage.
+- **Watcher authorization:** `WatcherRegistry` uses a multi-admin model with
+  on-chain audit events, ensuring only registered nodes can enumerate alert
+  configs.
+- **Security model:** See `docs/threat-model.md`. All mutations require
+  `require_auth()`; there are no unauthenticated write paths.
+- **Test coverage:** CI enforces ≥ 80% overall (≥ 90% per registry contract)
+  measured with `cargo-llvm-cov`.
+
+### How to submit
+
+1. Verify all checklist items above are complete.
+2. Navigate to the submission portal linked from
+   [stellar.org/developers](https://stellar.org/developers).
+3. Fill in the submission form, attaching the architecture diagram and coverage
+   report.
+4. Update the status table at the top of this file once submitted.
