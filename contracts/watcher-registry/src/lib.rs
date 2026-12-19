@@ -990,6 +990,9 @@ mod expiry_authorized_at_tests;
 mod multi_admin_tests;
 
 #[cfg(test)]
+mod clear_all_events_tests;
+
+#[cfg(test)]
 mod tests {
     use soroban_sdk::{
         symbol_short,
