@@ -1,7 +1,8 @@
 //! Stress test for `WatcherRegistry` with a large admin set and many watchers (#270).
 //!
-//! The compiled registry defines no maximum sizes, so this test uses fixed counts (50 admins,
-//! 200 watchers) and checks they behave correctly. It does not measure instruction budgets.
+//! The compiled registry caps the watcher set at `MAX_WATCHERS` (100), so this
+//! test registers exactly that many watchers plus 50 admins and checks they
+//! behave correctly. It does not measure instruction budgets.
 
 #![cfg(test)]
 
@@ -10,9 +11,7 @@ use soroban_sdk::{testutils::Address as _, Address, Env, Vec};
 use crate::{WatcherRegistry, WatcherRegistryClient};
 
 const ADMINS: u32 = 50;
-// Stay within `MAX_WATCHERS` (100): the registry now enforces the cap (#552
-// keeps the capacity guard on the same snapshot it checks duplicates against).
-const WATCHERS: u32 = 100;
+const WATCHERS: u32 = crate::MAX_WATCHERS;
 
 #[test]
 fn many_admins_and_watchers_stay_consistent() {
