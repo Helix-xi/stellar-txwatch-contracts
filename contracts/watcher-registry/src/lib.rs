@@ -33,8 +33,41 @@ pub const CAPACITY_WARN_PERCENT: u32 = 80;
 /// Maximum byte length of a watcher label.
 pub const MAX_LABEL_BYTES: u32 = 64;
 
-/// Maximum page size accepted by `get_all_watchers_paginated`.
+/// Maximum page size for paginated watcher reads.
 pub const MAX_PAGE_LIMIT: u32 = 50;
+
+// ── Errors ────────────────────────────────────────────────────────────────────
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum ContractError {
+    AlreadyInitialized = 1,
+    Unauthorized = 2,
+    NotInitialized = 3,
+    /// Returned when trying to remove the last admin, which would lock the contract.
+    LastAdmin = 4,
+    /// Returned when the specified watcher is not currently registered.
+    WatcherNotFound = 5,
+    /// Returned when registering a watcher would exceed [`MAX_WATCHERS`].
+    WatcherLimitExceeded = 6,
+    /// Returned when a batch operation exceeds [`MAX_BATCH_SIZE`] entries.
+    BatchTooLarge = 7,
+    /// Returned by `transfer_admin` when more than one admin exists in the set.
+    /// Use `add_admin` + `remove_admin` to rotate individual members instead.
+    MultipleAdminsExist = 8,
+}
+
+// ── Storage keys ─────────────────────────────────────────────────────────────
+
+/// Storage key variants used to address instance entries.
+#[contracttype]
+pub enum DataKey {
+    /// Stores the `Vec<Address>` of current admins.
+    Admins,
+    /// Stores the `Vec<Address>` of authorized watcher nodes.
+    Watchers,
+}
 
 // ── Contract ─────────────────────────────────────────────────────────────────
 
@@ -230,35 +263,13 @@ impl WatcherRegistry {
 
     /// Pause or unpause the registry (circuit breaker). Any admin may call this.
     ///
-    /// While paused, every mutating entrypoint except this one returns
-    /// [`ContractError::ContractPaused`]; reads and `is_watcher_authorized`
-    /// keep working, so `AlertRegistry` watcher-gating is unaffected by a
-    /// watcher-registry pause (#623).
-    ///
-    /// Idempotent: setting the flag to its current value is a no-op and emits
-    /// no event, so `admin.pause` / `admin.unpause` always mark a real
-    /// transition (#446).
-    ///
-    /// # Events
-    /// Emits `(Symbol("admin"), Symbol("pause"))` or
-    /// `(Symbol("admin"), Symbol("unpause"))` with data `admin`, on a real
-    /// transition only.
-    pub fn set_paused(env: Env, admin: Address, paused: bool) -> Result<(), ContractError> {
-        admin.require_auth();
-        guards::assert_admin(&env, &admin)?;
-
-        if storage::is_paused(&env) == paused {
-            return Ok(());
-        }
-        storage::set_paused(&env, paused);
-
-        let topic = if paused {
-            symbol_short!("pause")
-        } else {
-            symbol_short!("unpause")
-        };
-        env.events().publish((symbol_short!("admin"), topic), admin);
-        Ok(())
+    /// Idempotent — registering an already-authorized watcher is a no-op.
+    pub fn register_watcher(
+        env: Env,
+        admin: Address,
+        watcher: Address,
+    ) -> Result<(), ContractError> {
+        Self::register_watcher_inner(env, admin, watcher, None, None)
     }
 
     /// Return `true` if the registry is currently paused.
@@ -307,7 +318,7 @@ impl WatcherRegistry {
         admin: Address,
         watcher: Address,
         expires_at: Option<u64>,
-        label: Option<String>,
+        label: Option<soroban_sdk::String>,
     ) -> Result<(), ContractError> {
         admin.require_auth();
         guards::assert_admin(&env, &admin)?;
@@ -761,11 +772,14 @@ impl WatcherRegistry {
         page
     }
 
-    /// Get the number of registered watchers as a cheap `u32` read, avoiding
-    /// the cost of fetching and deserializing the full watcher list.
-    #[must_use]
-    pub fn get_watcher_count(env: Env) -> u32 {
-        storage::load_watcher_count(&env)
+        let empty: Vec<Address> = vec![&env];
+        env.storage().instance().set(&DataKey::Watchers, &empty);
+        Self::extend_instance_ttl(&env);
+
+        // Reset the count to zero using the canonical key
+        env.storage().instance().set(&DataKey::WatcherCount, &0u32);
+
+        Ok(())
     }
 
     /// Get the full [`WatcherInfo`] record for a registered watcher.
@@ -830,7 +844,38 @@ impl WatcherRegistry {
         Ok(admins.get(0).unwrap())
     }
 
-    // ── Internal helpers ─────────────────────────────────────────────────
+    /// Get the number of registered watchers as a cheap u32 read, avoiding
+    /// the cost of fetching and deserializing the full watcher list.
+    #[must_use]
+    pub fn get_watcher_count(env: Env) -> u32 {
+        storage::load_watcher_count(&env)
+    }
+
+    // ── Internal helpers ─────────────────────────────────────────────────────
+
+    /// Extend the instance storage TTL so a dormant registry is not archived.
+    ///
+    /// Called from every mutating entrypoint and from the hot read path
+    /// (`is_watcher_authorized` / `is_authorized`) to keep the instance alive
+    /// during low-activity periods.
+    fn extend_instance_ttl(env: &Env) {
+        env.storage().instance().extend_ttl(DEFAULT_TTL, DEFAULT_TTL);
+    }
+
+    fn increment_watcher_count(env: &Env) {
+        storage::increment_watcher_count(env);
+    }
+
+    fn decrement_watcher_count(env: &Env) {
+        storage::decrement_watcher_count(env);
+    }
+
+    fn load_expiries(env: &Env) -> Map<Address, u64> {
+        env.storage()
+            .instance()
+            .get(&DataKey::Expiries)
+            .unwrap_or_else(|| Map::new(env))
+    }
 
     /// Emit the capacity warning once the watcher set reaches
     /// [`CAPACITY_WARN_PERCENT`] of [`MAX_WATCHERS`].
@@ -855,6 +900,9 @@ mod batch_remove_tests;
 mod watcher_stress_tests;
 #[cfg(test)]
 mod watcher_tests;
+
+#[cfg(test)]
+mod self_remove_tests;
 
 #[cfg(test)]
 mod tests {

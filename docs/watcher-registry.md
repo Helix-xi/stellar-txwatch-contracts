@@ -78,7 +78,7 @@ Idempotent: adding an address that is already an admin changes nothing and emits
 
 **Returns:** `Result<(), ContractError>`
 
-**Errors:** `NotInitialized`, `Unauthorized`, `ContractPaused`.
+**Errors:** `Unauthorized` if `admin` is not an admin; `MultipleAdminsExist` (8) if more than one admin exists. Use `add_admin` + `remove_admin` to rotate individual members of a multi-admin set.
 
 **Events:** `("admin", "add")` with data `(caller: Address, new_admin: Address)`.
 
