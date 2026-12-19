@@ -114,6 +114,9 @@ pub const MAX_TAGS: u32 = 10;
 /// Maximum length in bytes of a single tag.
 pub const MAX_TAG_BYTES: u32 = 32;
 
+/// Maximum length in bytes of the free-form operator note field (#596).
+pub const MAX_NOTE_BYTES: u32 = 256;
+
 /// Storage key variants used to address persistent and instance entries.
 #[contracttype]
 pub enum DataKey {
@@ -183,6 +186,8 @@ pub enum ContractError {
     TooManyTags = 23,
     /// Returned when a tag exceeds `MAX_TAG_BYTES` bytes.
     TagTooLong = 24,
+    /// Returned when a note field exceeds [`MAX_NOTE_BYTES`] bytes (#596).
+    NoteToLong = 25,
 }
 
 // ── Data types ───────────────────────────────────────────────────────────────
@@ -231,6 +236,9 @@ pub struct AlertConfig {
     /// Optional free-form tags for client-side categorization (max 10 tags,
     /// each max 32 bytes). Opaque to the contract; not indexed on-chain.
     pub tags: Option<Vec<String>>,
+    /// Optional free-form operator annotation, e.g. a runbook link or ticket
+    /// number (max 256 bytes). Not indexed on-chain (#596).
+    pub note: Option<String>,
 }
 
 /// Input payload for a single alert in a `batch_register_alerts` call.
@@ -563,6 +571,7 @@ impl AlertRegistry {
             active: true,
             pending_webhook_hash: None,
             tags,
+            note: None,
         };
 
         write_persistent(&env, &DataKey::Alert(id), &config);
@@ -666,6 +675,7 @@ impl AlertRegistry {
                 active: true,
                 pending_webhook_hash: None,
                 tags: None,
+                note: None,
             };
             write_persistent(&env, &DataKey::Alert(id), &config);
             write_persistent(&env, &DataKey::AlertActive(id), &true);
