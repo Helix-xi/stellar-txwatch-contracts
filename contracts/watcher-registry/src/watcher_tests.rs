@@ -171,6 +171,16 @@ fn is_watcher_authorized_at_respects_the_expiry_boundary() {
     assert!(!client.is_watcher_authorized_at(&watcher, &201));
 }
 
+// #554: `at` must be compared against the registered expiry.
+#[test]
+fn is_watcher_authorized_at_is_false_one_second_past_the_expiry() {
+    let (env, client, admin) = setup();
+    let watcher = Address::generate(&env);
+    client.register_watcher(&admin, &watcher, &None, &Some(1_000));
+    assert!(client.is_watcher_authorized_at(&watcher, &1_000));
+    assert!(!client.is_watcher_authorized_at(&watcher, &1_001));
+}
+
 #[test]
 fn is_watcher_authorized_at_false_for_unregistered_watcher() {
     let (env, client, _admin) = setup();

@@ -206,10 +206,13 @@ impl WatcherRegistry {
         }
 
         let mut updated: Vec<Address> = vec![&env];
+        let mut found = false;
         for i in 0..admins.len() {
             let a = admins.get(i).unwrap();
             if a != target_admin {
                 updated.push_back(a);
+            } else {
+                found = true;
             }
         }
         storage::save_admins(&env, &updated);
@@ -270,6 +273,13 @@ impl WatcherRegistry {
     /// Pause or unpause the registry (circuit breaker). Any admin may call this.
     ///
     /// Idempotent — registering an already-authorized watcher is a no-op.
+    /// `label` is an optional human-readable tag (max [`MAX_LABEL_BYTES`]
+    /// bytes) and `expires_at` an optional Unix-seconds timestamp after which
+    /// the watcher is no longer authorized.
+    ///
+    /// # Errors
+    /// [`ContractError::LabelTooLong`] when `label` exceeds [`MAX_LABEL_BYTES`];
+    /// [`ContractError::WatcherLimitExceeded`] when the registry is full.
     pub fn register_watcher(
         env: Env,
         admin: Address,
@@ -313,10 +323,10 @@ impl WatcherRegistry {
         env: Env,
         admin: Address,
         watcher: Address,
-        expires_at: Option<u64>,
         label: Option<String>,
+        expires_at: Option<u64>,
     ) -> Result<(), ContractError> {
-        Self::register_watcher_inner(env, admin, watcher, expires_at, label)
+        Self::register_watcher_inner(env, admin, watcher, label, expires_at)
     }
 
     fn register_watcher_inner(
@@ -798,6 +808,42 @@ impl WatcherRegistry {
         storage::load_info(&env, &watcher)
     }
 
+    /// Return every registered watcher address. Read-only, no auth.
+    #[must_use]
+    pub fn get_all_watchers(env: Env) -> Vec<Address> {
+        storage::load_watchers(&env)
+    }
+
+    /// Return up to `limit` watcher addresses starting at `offset`.
+    ///
+    /// `limit` is capped at [`MAX_PAGE_LIMIT`]; an `offset` past the end of
+    /// the list yields an empty vec. Read-only, no auth.
+    #[must_use]
+    pub fn get_all_watchers_paginated(env: Env, offset: u32, limit: u32) -> Vec<Address> {
+        let watchers = storage::load_watchers(&env);
+        let total = watchers.len();
+        let limit = if limit > MAX_PAGE_LIMIT {
+            MAX_PAGE_LIMIT
+        } else {
+            limit
+        };
+        let mut page: Vec<Address> = vec![&env];
+        let mut i = offset;
+        while i < total && page.len() < limit {
+            page.push_back(watchers.get(i).unwrap());
+            i += 1;
+        }
+        page
+    }
+
+    /// Return the [`WatcherInfo`] record for `watcher`, or `None` when the
+    /// watcher is not registered. Read-only, no auth.
+    #[must_use]
+    pub fn get_watcher_info(env: Env, watcher: Address) -> Option<WatcherInfo> {
+        storage::extend_instance_ttl(&env);
+        storage::load_info(&env, &watcher)
+    }
+
     /// Return the ledger timestamp at which `watcher` was registered, or `None`
     /// if it is not registered (#426). Read-only, no auth. The value survives
     /// `renew_watcher` calls, which only change the expiry.
@@ -903,7 +949,8 @@ impl WatcherRegistry {
 
     // ── Internal helpers ─────────────────────────────────────────────────────
 
-    /// Extend the instance storage TTL so a dormant registry is not archived.
+    /// Emit a `("watcher", "capacity")` event when the watcher count reaches
+    /// the warning threshold ([`CAPACITY_WARN_PERCENT`] of [`MAX_WATCHERS`]).
     ///
     /// Called from every mutating entrypoint and from the hot read path
     /// (`is_watcher_authorized` / `is_authorized`) to keep the instance alive
@@ -994,6 +1041,9 @@ mod clear_all_events_tests;
 
 #[cfg(test)]
 mod batch_register_tests;
+
+#[cfg(test)]
+mod watcher_stress_tests;
 
 #[cfg(test)]
 mod tests {
