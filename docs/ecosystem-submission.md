@@ -1,8 +1,8 @@
 # Ecosystem Submission Guide
 
 This document tracks the submission of `stellar-txwatch-contracts` to the
-Stellar Developer Tools ecosystem listing and the Soroban example contracts
-repository.
+Stellar Developer Tools ecosystem listing, the Soroban example contracts
+repository, and the stellar.expert contract explorer (#664).
 
 ---
 
@@ -218,3 +218,49 @@ npm publish --access public
 | `NPM_TOKEN` | npm automation token with publish rights to the `@tx-wat` scope |
 
 Set this in **GitHub → Settings → Secrets and variables → Actions**.
+
+---
+
+## 4. stellar.expert Contract Listing (#664)
+
+[stellar.expert](https://stellar.expert) is a public explorer for the Stellar
+network. Submitting both contracts for listing increases discoverability for
+developers who search the explorer for active Soroban contracts.
+
+### Submission status
+
+| Contract | Network | Status |
+|---|---|---|
+| AlertRegistry | Testnet | Pending mainnet deployment |
+| AlertRegistry | Mainnet | Pending mainnet deployment |
+| WatcherRegistry | Testnet | Pending mainnet deployment |
+| WatcherRegistry | Mainnet | Pending mainnet deployment |
+
+### Steps
+
+1. **Deploy to mainnet** — tracked separately; see `DEPLOYMENTS.md` for the
+   current testnet addresses. The mainnet contract IDs are required before
+   any submission to stellar.expert.
+
+2. **Submit via the stellar.expert contract submission form** — navigate to
+   [https://stellar.expert/explorer/public/contract](https://stellar.expert/explorer/public/contract),
+   open the contract detail page for each deployed contract ID, and use the
+   **"Submit contract info"** button (or equivalent form) to supply:
+   - Project name: `stellar-txwatch-contracts`
+   - GitHub repository: `https://github.com/Tx-wat/stellar-txwatch-contracts`
+   - Contract description (use the text from section 1 above)
+   - WASM hash (available from `DEPLOYMENTS.md` after mainnet deploy)
+
+3. **Update this document** — once each submission is accepted, record the
+   submission date and any explorer-assigned listing URL in the table above.
+
+### Notes
+
+- stellar.expert indexes contracts automatically once they appear on-chain.
+  The submission form adds human-readable metadata (name, description, links)
+  that the automatic indexing does not capture.
+- Both the testnet and mainnet instances benefit from separate submissions,
+  since stellar.expert maintains separate explorer views for each network.
+- Contract verification (matching the on-chain WASM hash to the source) is
+  handled separately; see the stellar.expert documentation for the current
+  verification process.
