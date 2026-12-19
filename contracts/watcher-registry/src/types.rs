@@ -1,3 +1,8 @@
+//! Shared types for the watcher registry contract.
+//!
+//! Single source of truth for the error enum, storage keys, and the
+//! `WatcherInfo` record so `lib`, `storage`, and `guards` all agree (#555).
+
 use soroban_sdk::{contracterror, contracttype, Address, String};
 
 // ── Errors ────────────────────────────────────────────────────────────────────
@@ -23,17 +28,19 @@ pub enum ContractError {
     MultipleAdminsExist = 9,
     /// Returned when a watcher label exceeds `MAX_LABEL_BYTES`.
     LabelTooLong = 10,
+    /// Returned by `remove_admin` when `target_admin` is not in the admin set (#454).
+    NotAdmin = 11,
 }
 
 // ── Records ───────────────────────────────────────────────────────────────────
 
-/// Metadata stored for every registered watcher.
+/// Metadata stored for every registered watcher (#426).
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WatcherInfo {
     /// The watcher's address.
     pub address: Address,
-    /// Optional human-readable label (empty when none was supplied).
+    /// Optional human-readable label (empty string when none was supplied).
     pub label: String,
     /// Ledger timestamp at which the watcher was registered.
     pub registered_at: u64,
@@ -59,16 +66,4 @@ pub enum DataKey {
     Expiries,
     /// Stores the [`WatcherInfo`] record for a single watcher (persistent).
     WatcherInfo(Address),
-}
-
-// ── Data structures ──────────────────────────────────────────────────────────
-
-/// Information associated with a registered watcher.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WatcherInfo {
-    /// The watcher's address.
-    pub address: Address,
-    /// Ledger sequence at which the watcher's registration expires.
-    pub expiry: u32,
 }

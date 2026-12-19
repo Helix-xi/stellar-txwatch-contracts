@@ -156,7 +156,8 @@ pub enum ContractError {
     ContractPaused = 14,
     /// Returned when a batch exceeds [`MAX_BATCH_SIZE`] entries.
     BatchTooLarge = 15,
-    /// Returned when a non-zero per-owner limit is below the minimum.
+    /// Retained for wire compatibility only: `set_per_owner_alert_limit`
+    /// accepts every `u32`, so this variant is never returned (#556).
     LimitTooLow = 16,
     /// Returned when `rules` is empty.
     EmptyRules = 17,
@@ -401,9 +402,9 @@ impl AlertRegistry {
     ///
     /// Every `u32` value is accepted. There is no minimum beyond `0`, which
     /// means "unlimited". A call with `0` removes an existing cap, so check the
-    /// value before submitting. `ContractError::LimitTooLong` is no longer
-    /// returned by this function; the variant is kept so existing error codes
-    /// do not change.
+    /// value before submitting. `ContractError::LimitTooLow` is never returned
+    /// by this function; the variant is kept so existing error codes do not
+    /// change (#556).
     ///
     /// # Auth
     /// Requires a valid Stellar auth signature from `admin`.
@@ -422,10 +423,6 @@ impl AlertRegistry {
     ) -> Result<(), ContractError> {
         admin.require_auth();
         Self::assert_admin(&env, &admin)?;
-        // Reject accidentally-low non-zero limits. `0` is the explicit "no limit" sentinel.
-        if limit != 0 && limit < 1 {
-            return Err(ContractError::LimitTooLow);
-        }
         env.storage().instance().set(&DataKey::Limit, &limit);
         // Record every limit change on-chain, so the audit trail shows it (#248).
         env.events().publish((symbol_short!("admin"), symbol_short!("limit")), (admin, limit));

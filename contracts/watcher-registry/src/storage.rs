@@ -1,9 +1,11 @@
 //! Storage helpers for the watcher registry.
 //!
 //! All reads and writes to instance and persistent storage go through these
-//! functions so that key layout and TTL policy live in one place.
+//! functions so that key layout and TTL policy live in one place (#555).
 
 use soroban_sdk::{Address, Env, Map, Vec};
+
+use crate::{DataKey, WatcherInfo};
 
 /// Default TTL (in ledgers) used when extending instance storage.
 /// ~30 days at 5s/ledger.
@@ -29,38 +31,9 @@ pub fn load_admins(env: &Env) -> Vec<Address> {
 /// Load the authorized watcher list, or an empty vec.
 pub fn load_watchers(env: &Env) -> Vec<Address> {
     env.storage()
-        .persistent()
-        .get(&DataKey::Watcher(watcher.clone()))
-}
-
-/// Returns true when the watcher exists and has not expired at the current
-/// ledger timestamp.
-pub fn is_watcher_authorized(env: &Env, watcher: &Address) -> bool {
-    match get_watcher(env, watcher) {
-        Some(record) => match record.expires_at {
-            Some(exp) => env.ledger().timestamp() <= exp,
-            None => true,
-        },
-        None => false,
-    }
-}
-
-/// Return `Ok(())` if `caller` is in the admin set.
-///
-/// # Errors
-/// [`ContractError::NotInitialized`] if no admin set exists, and
-/// [`ContractError::Unauthorized`] if `caller` is not an admin.
-pub fn assert_admin(env: &Env, caller: &Address) -> Result<(), ContractError> {
-    if !env.storage().instance().has(&DataKey::Admins) {
-        return Err(ContractError::NotInitialized);
-    }
-    let admins = load_admins(env);
-    for i in 0..admins.len() {
-        if admins.get(i).unwrap() == *caller {
-            return Ok(());
-        }
-    }
-    Err(ContractError::Unauthorized)
+        .instance()
+        .get(&DataKey::Watchers)
+        .unwrap_or_else(|| Vec::new(env))
 }
 
 /// Load the current watcher count.
@@ -87,6 +60,11 @@ pub fn decrement_watcher_count(env: &Env) {
         .set(&DataKey::WatcherCount, &count.saturating_sub(1));
 }
 
+/// Reset the watcher count to zero (used by `clear_all_watchers`).
+pub fn reset_watcher_count(env: &Env) {
+    env.storage().instance().set(&DataKey::WatcherCount, &0u32);
+}
+
 /// Load the watcher expiry map (`watcher -> expires_at`).
 pub fn load_expiries(env: &Env) -> Map<Address, u64> {
     env.storage()
@@ -107,6 +85,17 @@ pub fn set_expiry(env: &Env, watcher: &Address, expires_at: Option<u64>) {
     env.storage().instance().set(&DataKey::Expiries, &m);
 }
 
+/// Read a single watcher's expiry timestamp, if one is set.
+pub fn get_expiry(env: &Env, watcher: &Address) -> Option<u64> {
+    load_expiries(env).get(watcher.clone())
+}
+
+/// Drop every expiry entry (used by `clear_all_watchers`).
+pub fn clear_expiries(env: &Env) {
+    let empty: Map<Address, u64> = Map::new(env);
+    env.storage().instance().set(&DataKey::Expiries, &empty);
+}
+
 /// Persist a [`WatcherInfo`] record and extend its TTL.
 pub fn save_info(env: &Env, info: &WatcherInfo) {
     let key = DataKey::WatcherInfo(info.address.clone());
@@ -116,88 +105,14 @@ pub fn save_info(env: &Env, info: &WatcherInfo) {
         .extend_ttl(&key, DEFAULT_TTL, DEFAULT_TTL);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use soroban::Env;
-
-    fn setup() -> Env {
-        let env = Env::default();
-        env.mock_all_auths();
-        env
-    }
-
-    #[test]
-    fn update_target_contract_migrates_contract_index() {
-        let env = setup();
-        let contract_a = Address::generate(&env);
-        let contract_b = Address::generate(&env);
-        let alert_id = 1u64;
-
-        // Register an alert watching contract_a.
-        let mut ids_a = Vec::new(&env);
-        ids_a.push_back(alert_id);
-        env.storage()
-            .instance()
-            .set(&DataKey::AlertIdsForContract(contract_a.clone()), &ids_a);
-
-        // Migrate the alert to contract_b: remove from old index, add to new.
-        let mut ids_a = env
-            .storage()
-            .instance()
-            .get::<_, Vec<u64>>(&DataKey::AlertIdsForContract(contract_a.clone()))
-            .unwrap_or_else(|| Vec::new(&env));
-        let mut remaining = Vec::new(&env);
-        for id in ids_a.iter() {
-            if id != alert_id {
-                remaining.push_back(id);
-            }
-        }
-        env.storage()
-            .instance()
-            .set(&DataKey::AlertIdsForContract(contract_a.clone()), &remaining);
-
-        let mut ids_b = env
-            .storage()
-            .instance()
-            .get::<_, Vec<u64>>(&DataKey::AlertIdsForContract(contract_b.clone()))
-            .unwrap_or_else(|| Vec::new(&env));
-        ids_b.push_back(alert_id);
-        env.storage()
-            .instance()
-            .set(&DataKey::AlertIdsForContract(contract_b.clone()), &ids_b);
-
-        // Old contract index must be empty.
-        let old_ids = env
-            .storage()
-            .instance()
-            .get::<_, Vec<u64>>(&DataKey::AlertIdsForContract(contract_a.clone()))
-            .unwrap_or_else(|| Vec::new(&env));
-        assert_eq!(old_ids.len(), 0);
-
-        // New contract index must contain the alert ID.
-        let new_ids = env
-            .storage()
-            .instance()
-            .get::<_, Vec<u64>>(&DataKey::AlertIdsForContract(contract_b.clone()))
-            .unwrap_or_else(|| Vec::new(&env));
-        assert_eq!(new_ids.len(), 1);
-        assert_eq!(new_ids.get(0).unwrap(), alert_id);
-    }
-}
-
-pub fn save_info(env: &Env, watcher: &Address, info: &WatcherInfo) {
-    env.storage()
-        .persistent()
-        .set(&DataKey::WatcherInfo(watcher.clone()), info);
-}
-
+/// Load the [`WatcherInfo`] record for `watcher`, if present.
 pub fn load_info(env: &Env, watcher: &Address) -> Option<WatcherInfo> {
     env.storage()
         .persistent()
         .get(&DataKey::WatcherInfo(watcher.clone()))
 }
 
+/// Remove the [`WatcherInfo`] record for `watcher`, if present.
 pub fn remove_info(env: &Env, watcher: &Address) {
     env.storage()
         .persistent()

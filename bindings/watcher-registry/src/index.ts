@@ -27,7 +27,7 @@ export type WatcherInfo = {
 };
 
 export interface Client {
-  register_watcher({ admin, watcher, label }: { admin: string; watcher: string; label?: string }): Promise<void>;
+  register_watcher({ admin, watcher, label, expires_at }: { admin: string; watcher: string; label?: string; expires_at?: bigint }): Promise<void>;
   get_watcher_info({ watcher }: { watcher: string }): Promise<WatcherInfo | undefined>;
   get_all_watchers(): Promise<string[]>;
   get_all_watchers_paginated({ offset, limit }: { offset: number; limit: number }): Promise<string[]>;
@@ -67,8 +67,8 @@ export class WatcherRegistry implements Client {
     await this.contract.call('set_per_owner_alert_limit', { limit });
   }
 
-  async register_watcher({ admin, watcher, label }: { admin: string; watcher: string; label?: string }): Promise<void> {
-    await this.contract.call('register_watcher', { admin, watcher, label });
+  async register_watcher({ admin, watcher, label, expires_at }: { admin: string; watcher: string; label?: string; expires_at?: bigint }): Promise<void> {
+    await this.contract.call('register_watcher', { admin, watcher, label, expires_at });
   }
 
   async batch_register_watchers({ admin, watchers }: { admin: string; watchers: string[] }): Promise<number> {

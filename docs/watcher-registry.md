@@ -38,10 +38,14 @@ The set is capped at `MAX_WATCHERS` (100). A registration that would exceed the 
 |---|---|---|
 | `admin` | `Address` | Current admin |
 | `watcher` | `Address` | Watcher address to authorize |
+| `label` | `Option<String>` | Optional label, max 64 bytes |
+| `expires_at` | `Option<u64>` | Optional Unix-seconds expiry after which the watcher is rejected |
 
 **Returns:** nothing
 
-**Errors:** `Unauthorized` if `admin` is not an admin; `MultipleAdminsExist` (6) if more than one admin exists.
+**Errors:** `Unauthorized` if `admin` is not an admin; `LabelTooLong` (10) when the label exceeds 64 bytes; `WatcherLimitExceeded` (8) when the set already holds `MAX_WATCHERS` entries.
+
+**Registration snapshot (#552):** the duplicate check and the capacity guard read one and the same watcher-list snapshot before anything is written, so the guard never operates on a stale view of storage.
 
 **Decision (#236):** `transfer_admin` is only allowed when exactly one admin exists, so no admin is ever dropped silently. With several admins, rotate using `add_admin` + `remove_admin` (each emits an auditable event).
 
@@ -79,6 +83,16 @@ Renamed from `is_authorized` for clarity in cross-contract call contexts — the
 | `watcher` | `Address` | Address to check |
 
 **Returns:** `bool`
+
+---
+
+### `is_watcher_authorized_at`
+
+```text
+is_watcher_authorized_at(env, watcher: Address, at: u64) -> bool
+```
+
+Time-locked variant of `is_watcher_authorized` (#554): answers "was this watcher authorized at ledger timestamp `at`?". Returns `true` only when the watcher is registered and either has no expiry or `at <= expires_at`; the boundary `at == expires_at` is still authorized. `is_watcher_authorized` itself is the same check evaluated at the current ledger timestamp. Read-only, no auth, works while paused.
 
 ---
 
@@ -157,8 +171,13 @@ All state is stored in **instance storage**:
 
 | Key | Value | Description |
 |---|---|---|
-| `"ADMIN"` | `Address` | Current admin address |
-| `"WATCHERS"` | `Vec<Address>` | List of authorized watcher addresses |
+| `Admins` | `Vec<Address>` | Current admin set |
+| `Watchers` | `Vec<Address>` | List of authorized watcher addresses |
+| `WatcherCount` | `u32` | Running count of registered watchers |
+| `Paused` | `bool` | Circuit-breaker flag |
+| `Expiries` | `Map<Address, u64>` | Optional expiry timestamp per watcher |
+
+Persistent storage additionally holds one `WatcherInfo` record per watcher, keyed by the watcher address.
 ---
 
 ## Re-entrancy and cross-contract safety
@@ -222,7 +241,7 @@ Returns the admin set. Read-only.
 ### `register_watcher` label and `WatcherInfo`
 
 ```text
-register_watcher(env, admin, watcher, label: Option<String>) -> Result<(), ContractError>
+register_watcher(env, admin, watcher, label: Option<String>, expires_at: Option<u64>) -> Result<(), ContractError>
 ```
 
 `label` is optional (max 64 bytes, defaults to empty; longer returns `LabelTooLong` = 10). Each watcher gets a `WatcherInfo { address, label, registered_at, registered_by }` entry in persistent storage keyed by address. The `Watchers` vec stays as the enumeration index and `is_authorized` is an O(1) lookup.

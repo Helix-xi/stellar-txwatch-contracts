@@ -10,7 +10,9 @@ use soroban_sdk::{testutils::Address as _, Address, Env, Vec};
 use crate::{WatcherRegistry, WatcherRegistryClient};
 
 const ADMINS: u32 = 50;
-const WATCHERS: u32 = 200;
+// Stay within `MAX_WATCHERS` (100): the registry now enforces the cap (#552
+// keeps the capacity guard on the same snapshot it checks duplicates against).
+const WATCHERS: u32 = 100;
 
 #[test]
 fn many_admins_and_watchers_stay_consistent() {
@@ -34,7 +36,7 @@ fn many_admins_and_watchers_stay_consistent() {
     let mut watchers: Vec<Address> = Vec::new(&env);
     for _ in 0..WATCHERS {
         let w = Address::generate(&env);
-        client.register_watcher(&first_admin, &w);
+        client.register_watcher(&first_admin, &w, &None, &None);
         watchers.push_back(w);
     }
     assert_eq!(client.get_watcher_count(), WATCHERS);
